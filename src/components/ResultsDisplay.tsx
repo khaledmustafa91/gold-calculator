@@ -1,15 +1,30 @@
 "use client";
 
-import { CalculationResult, Translations, Language } from "@/lib/types";
+import {
+  CalculationResult,
+  Translations,
+  Language,
+  MetalPrices,
+  EgyptianPricingOptions,
+} from "@/lib/types";
 import { formatEGP, formatWeight } from "@/lib/calculations";
+import { EGYPTIAN_MARKET } from "@/lib/constants";
 
 interface ResultsDisplayProps {
   results: CalculationResult | null;
+  prices: MetalPrices | null;
+  pricingOptions: EgyptianPricingOptions;
   t: Translations;
   language: Language;
 }
 
-export function ResultsDisplay({ results, t, language }: ResultsDisplayProps) {
+export function ResultsDisplay({
+  results,
+  prices,
+  pricingOptions,
+  t,
+  language,
+}: ResultsDisplayProps) {
   if (!results) {
     return (
       <div className="bg-white/40 backdrop-blur-sm rounded-2xl p-8 shadow-lg border border-white/50">
@@ -27,7 +42,11 @@ export function ResultsDisplay({ results, t, language }: ResultsDisplayProps) {
               d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"
             />
           </svg>
-          <p>{language === "ar" ? "أدخل الأوزان لحساب القيمة" : "Enter weights to calculate value"}</p>
+          <p>
+            {language === "ar"
+              ? "أدخل الأوزان لحساب القيمة"
+              : "Enter weights to calculate value"}
+          </p>
         </div>
       </div>
     );
@@ -35,6 +54,8 @@ export function ResultsDisplay({ results, t, language }: ResultsDisplayProps) {
 
   const hasGold = results.goldValue > 0;
   const hasSilver = results.silverValue > 0;
+  const hasEgyptianCosts =
+    pricingOptions.includeMakingCharges || pricingOptions.includeHallmarkFee;
 
   return (
     <div className="bg-white/60 backdrop-blur-sm rounded-2xl p-6 shadow-lg border border-white/50">
@@ -56,42 +77,135 @@ export function ResultsDisplay({ results, t, language }: ResultsDisplayProps) {
       </h2>
 
       <div className="space-y-4">
-        {/* Gold Value */}
+        {/* Gold Section */}
         {hasGold && (
           <div className="bg-gradient-to-r from-amber-50 to-amber-100/50 rounded-xl p-4 border border-amber-200">
-            <div className="flex justify-between items-center">
-              <div className="flex items-center gap-2">
-                <span className="text-xl">🥇</span>
-                <div>
-                  <div className="font-medium text-amber-800">{t.goldValue}</div>
-                  <div className="text-sm text-amber-600">
-                    {t.pureWeight}: {formatWeight(results.goldPureWeight, language)} {t.grams}
-                  </div>
+            <div className="flex items-center gap-2 mb-3">
+              <span className="text-xl">🥇</span>
+              <span className="font-semibold text-amber-800">{t.goldSection}</span>
+              <span className="text-sm text-amber-600">
+                ({formatWeight(results.goldWeight, language)} {t.grams})
+              </span>
+            </div>
+
+            {/* Base Metal Value */}
+            <div className="flex justify-between items-center py-2 border-b border-amber-200/50">
+              <span className="text-amber-700">{t.baseMetalValue}</span>
+              <span className="font-medium text-amber-800">
+                {formatEGP(results.goldValue, language)}
+              </span>
+            </div>
+
+            {/* Making Charges */}
+            {results.goldMakingCharges > 0 && (
+              <div className="flex justify-between items-center py-2 border-b border-amber-200/50">
+                <span className="text-amber-700">{t.makingCharges}</span>
+                <span className="font-medium text-amber-800">
+                  {formatEGP(results.goldMakingCharges, language)}
+                </span>
+              </div>
+            )}
+
+            {/* Hallmark Fee */}
+            {results.goldHallmarkFee > 0 && (
+              <div className="flex justify-between items-center py-2 border-b border-amber-200/50">
+                <span className="text-amber-700">{t.hallmarkFee}</span>
+                <span className="font-medium text-amber-800">
+                  {formatEGP(results.goldHallmarkFee, language)}
+                </span>
+              </div>
+            )}
+
+            {/* VAT */}
+            {results.goldVAT > 0 && (
+              <div className="flex justify-between items-center py-2 border-b border-amber-200/50">
+                <span className="text-amber-700">{t.vat}</span>
+                <span className="font-medium text-amber-800">
+                  {formatEGP(results.goldVAT, language)}
+                </span>
+              </div>
+            )}
+
+            {/* Gold Total */}
+            <div className="flex justify-between items-center pt-3">
+              <span className="font-semibold text-amber-800">{t.goldValue}</span>
+              <span className="text-xl font-bold text-amber-900">
+                {formatEGP(results.goldTotalValue, language)}
+              </span>
+            </div>
+
+            {/* Gold Pound Equivalent */}
+            {results.goldPoundEquivalent > 0 && (
+              <div className="mt-3 pt-3 border-t border-amber-200">
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-amber-600">
+                    {t.goldPoundEquivalent} {t.goldPound}
+                  </span>
+                  <span className="font-medium text-amber-700">
+                    {results.goldPoundEquivalent.toFixed(2)}{" "}
+                    {language === "ar" ? "جنيه ذهب" : "Gold Pounds"}
+                  </span>
                 </div>
               </div>
-              <div className="text-xl font-bold text-amber-900">
-                {formatEGP(results.goldValue, language)}
-              </div>
-            </div>
+            )}
           </div>
         )}
 
-        {/* Silver Value */}
+        {/* Silver Section */}
         {hasSilver && (
           <div className="bg-gradient-to-r from-slate-50 to-slate-100/50 rounded-xl p-4 border border-slate-200">
-            <div className="flex justify-between items-center">
-              <div className="flex items-center gap-2">
-                <span className="text-xl">🥈</span>
-                <div>
-                  <div className="font-medium text-slate-700">{t.silverValue}</div>
-                  <div className="text-sm text-slate-500">
-                    {t.pureWeight}: {formatWeight(results.silverPureWeight, language)} {t.grams}
-                  </div>
-                </div>
-              </div>
-              <div className="text-xl font-bold text-slate-800">
+            <div className="flex items-center gap-2 mb-3">
+              <span className="text-xl">🥈</span>
+              <span className="font-semibold text-slate-700">{t.silverSection}</span>
+              <span className="text-sm text-slate-500">
+                ({formatWeight(results.silverWeight, language)} {t.grams})
+              </span>
+            </div>
+
+            {/* Base Metal Value */}
+            <div className="flex justify-between items-center py-2 border-b border-slate-200/50">
+              <span className="text-slate-600">{t.baseMetalValue}</span>
+              <span className="font-medium text-slate-700">
                 {formatEGP(results.silverValue, language)}
+              </span>
+            </div>
+
+            {/* Making Charges */}
+            {results.silverMakingCharges > 0 && (
+              <div className="flex justify-between items-center py-2 border-b border-slate-200/50">
+                <span className="text-slate-600">{t.makingCharges}</span>
+                <span className="font-medium text-slate-700">
+                  {formatEGP(results.silverMakingCharges, language)}
+                </span>
               </div>
+            )}
+
+            {/* Hallmark Fee */}
+            {results.silverHallmarkFee > 0 && (
+              <div className="flex justify-between items-center py-2 border-b border-slate-200/50">
+                <span className="text-slate-600">{t.hallmarkFee}</span>
+                <span className="font-medium text-slate-700">
+                  {formatEGP(results.silverHallmarkFee, language)}
+                </span>
+              </div>
+            )}
+
+            {/* VAT */}
+            {results.silverVAT > 0 && (
+              <div className="flex justify-between items-center py-2 border-b border-slate-200/50">
+                <span className="text-slate-600">{t.vat}</span>
+                <span className="font-medium text-slate-700">
+                  {formatEGP(results.silverVAT, language)}
+                </span>
+              </div>
+            )}
+
+            {/* Silver Total */}
+            <div className="flex justify-between items-center pt-3">
+              <span className="font-semibold text-slate-700">{t.silverValue}</span>
+              <span className="text-xl font-bold text-slate-800">
+                {formatEGP(results.silverTotalValue, language)}
+              </span>
             </div>
           </div>
         )}
@@ -119,6 +233,15 @@ export function ResultsDisplay({ results, t, language }: ResultsDisplayProps) {
               {formatEGP(results.totalValue, language)}
             </div>
           </div>
+
+          {/* Show breakdown note if Egyptian costs are included */}
+          {hasEgyptianCosts && (
+            <div className="mt-3 pt-3 border-t border-white/20 text-white/80 text-sm">
+              {language === "ar"
+                ? "يشمل: المعدن + المصنعية + الدمغة + الضريبة"
+                : "Includes: Metal + Making + Hallmark + VAT"}
+            </div>
+          )}
         </div>
       </div>
     </div>

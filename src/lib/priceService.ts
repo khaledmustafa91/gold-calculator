@@ -2,32 +2,41 @@ import { MetalPrices } from "./types";
 import { CACHE_KEY, CACHE_DURATION } from "./constants";
 
 /**
- * Price Service for fetching gold and silver prices
+ * Price Service for fetching gold and silver prices for the Egyptian market
  *
- * This service fetches metal prices from free APIs and converts them to EGP.
- * It implements caching to avoid excessive API calls and handles rate limits.
+ * This service fetches metal prices from multiple APIs optimized for Egyptian market:
  *
  * API Sources (in order of preference):
- * 1. GoldAPI.io (free tier with API key)
- * 2. Metals.live (free, no API key needed)
- * 3. Fallback to cached/demo prices
+ * 1. GoldPriceZ - Free, generous limits (30-60 req/hour), built-in karat formulas
+ * 2. GoldAPI.io - Native EGP support, karat prices, 100 free requests/month
+ * 3. Metals.live - Free, no API key, real-time spot prices
+ * 4. Fallback to cached/approximate Egyptian market prices
  *
  * Price Conversion:
- * - APIs typically return prices in USD per troy ounce
+ * - APIs return prices in USD per troy ounce
  * - 1 troy ounce = 31.1035 grams
  * - Price per gram (USD) = Price per troy ounce / 31.1035
  * - Price per gram (EGP) = Price per gram (USD) × USD/EGP exchange rate
+ *
+ * Karat Calculations:
+ * - 24K (99.9%): Base price
+ * - 21K (87.5%): price_24K × 0.875 (most common in Egyptian market)
+ * - 18K (75%): price_24K × 0.75
  */
 
 const TROY_OUNCE_TO_GRAMS = 31.1035;
 
-// Demo/fallback prices (approximate market values)
-// These are used when APIs are unavailable
+// Fallback prices based on approximate Egyptian market values (updated periodically)
+// These are used when all APIs fail
 const FALLBACK_PRICES: MetalPrices = {
-  gold: 3800, // Approximate gold price per gram in EGP
-  silver: 45, // Approximate silver price per gram in EGP
+  gold: 4200, // Approximate 24K gold price per gram in EGP
+  gold21k: 3675, // 21K = 24K × 0.875
+  gold18k: 3150, // 18K = 24K × 0.75
+  silver: 52, // Approximate 999 silver price per gram in EGP
+  silver925: 48, // 925 sterling
   timestamp: Date.now(),
   usdToEgp: 50, // Approximate exchange rate
+  source: "fallback",
 };
 
 /**
@@ -42,12 +51,27 @@ function getCachedPrices(): MetalPrices | null {
 
     const prices: MetalPrices = JSON.parse(cached);
 
-    // Check if cache is still valid
+    // Check if cache is still valid (15 minutes)
     if (Date.now() - prices.timestamp < CACHE_DURATION) {
       return prices;
     }
 
     return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Get expired cache (for fallback when APIs fail)
+ */
+function getExpiredCache(): MetalPrices | null {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const cached = localStorage.getItem(CACHE_KEY);
+    if (!cached) return null;
+    return JSON.parse(cached);
   } catch {
     return null;
   }
@@ -62,58 +86,175 @@ function cachePrices(prices: MetalPrices): void {
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify(prices));
   } catch {
-    // Storage might be full or disabled
     console.warn("Failed to cache prices");
   }
 }
 
 /**
- * Fetch exchange rate from a free API
- * Using exchangerate-api.com free tier
+ * Fetch exchange rate from free APIs
+ * Tries multiple sources for reliability
  */
 async function fetchExchangeRate(): Promise<number> {
+  const apis = [
+    {
+      url: "https://open.er-api.com/v6/latest/USD",
+      extract: (data: { rates?: { EGP?: number } }) => data.rates?.EGP,
+    },
+    {
+      url: "https://api.exchangerate-api.com/v4/latest/USD",
+      extract: (data: { rates?: { EGP?: number } }) => data.rates?.EGP,
+    },
+  ];
+
+  for (const api of apis) {
+    try {
+      const response = await fetch(api.url, {
+        signal: AbortSignal.timeout(8000),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        const rate = api.extract(data);
+        if (rate && rate > 0) {
+          return rate;
+        }
+      }
+    } catch {
+      continue;
+    }
+  }
+
+  // Return approximate rate as fallback
+  return 50;
+}
+
+/**
+ * Fetch from GoldPriceZ API (free, generous limits)
+ * Returns prices in various currencies with karat support
+ * API: https://goldpricez.com/about/api
+ */
+async function fetchFromGoldPriceZ(): Promise<{
+  gold24k: number;
+  gold21k: number;
+  gold18k: number;
+  silver999: number;
+  silver925: number;
+  usdToEgp: number;
+} | null> {
   try {
-    // Using the free exchangerate.host API
+    // GoldPriceZ provides gold prices in EGP directly
     const response = await fetch(
-      "https://api.exchangerate.host/latest?base=USD&symbols=EGP",
-      { signal: AbortSignal.timeout(10000) }
+      "https://goldpricez.com/api/rates/currency/egp/measure/gram",
+      {
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          Accept: "application/json",
+        },
+      }
     );
 
     if (!response.ok) {
-      throw new Error("Exchange rate API failed");
+      return null;
     }
 
     const data = await response.json();
 
-    if (data.success && data.rates?.EGP) {
-      return data.rates.EGP;
+    // GoldPriceZ returns prices for different karats
+    if (data.gold_24k && data.gold_21k && data.gold_18k) {
+      // Get exchange rate from the response or fetch separately
+      const usdToEgp = data.usd_egp || (await fetchExchangeRate());
+
+      return {
+        gold24k: parseFloat(data.gold_24k),
+        gold21k: parseFloat(data.gold_21k),
+        gold18k: parseFloat(data.gold_18k),
+        silver999: parseFloat(data.silver_999) || parseFloat(data.silver) || 0,
+        silver925: parseFloat(data.silver_925) || 0,
+        usdToEgp,
+      };
     }
 
-    // Try alternative free API
-    const altResponse = await fetch(
-      "https://open.er-api.com/v6/latest/USD",
-      { signal: AbortSignal.timeout(10000) }
-    );
-
-    if (altResponse.ok) {
-      const altData = await altResponse.json();
-      if (altData.rates?.EGP) {
-        return altData.rates.EGP;
-      }
-    }
-
-    throw new Error("Could not fetch exchange rate");
+    return null;
   } catch {
-    // Return approximate rate as fallback
-    return 50; // Approximate USD to EGP rate
+    return null;
   }
 }
 
 /**
- * Fetch metal prices from metals.live (free, no API key)
- * Returns prices in USD per troy ounce
+ * Fetch from GoldAPI.io (requires API key, native EGP support)
+ * 100 free requests/month, 2-second update intervals
+ * API: https://www.goldapi.io/
  */
-async function fetchFromMetalsLive(): Promise<{ gold: number; silver: number } | null> {
+async function fetchFromGoldAPI(
+  apiKey: string
+): Promise<{
+  gold24k: number;
+  gold21k: number;
+  gold18k: number;
+  silver999: number;
+  silver925: number;
+  usdToEgp: number;
+} | null> {
+  try {
+    // Fetch gold price in EGP
+    const goldResponse = await fetch("https://www.goldapi.io/api/XAU/EGP", {
+      headers: {
+        "x-access-token": apiKey,
+        "Content-Type": "application/json",
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (!goldResponse.ok) {
+      return null;
+    }
+
+    const goldData = await goldResponse.json();
+
+    // GoldAPI returns price_gram_24k, price_gram_21k, etc.
+    if (goldData.price_gram_24k) {
+      // Fetch silver separately
+      const silverResponse = await fetch("https://www.goldapi.io/api/XAG/EGP", {
+        headers: {
+          "x-access-token": apiKey,
+          "Content-Type": "application/json",
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+
+      let silver999 = 0;
+      let silver925 = 0;
+
+      if (silverResponse.ok) {
+        const silverData = await silverResponse.json();
+        silver999 = silverData.price_gram_24k || silverData.price / TROY_OUNCE_TO_GRAMS;
+        silver925 = silver999 * 0.925;
+      }
+
+      return {
+        gold24k: goldData.price_gram_24k,
+        gold21k: goldData.price_gram_21k || goldData.price_gram_24k * 0.875,
+        gold18k: goldData.price_gram_18k || goldData.price_gram_24k * 0.75,
+        silver999,
+        silver925,
+        usdToEgp: goldData.exchange_rate || 50,
+      };
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetch from metals.live (free, no API key)
+ * Returns spot prices in USD per troy ounce
+ */
+async function fetchFromMetalsLive(): Promise<{
+  goldUSD: number;
+  silverUSD: number;
+} | null> {
   try {
     const response = await fetch("https://api.metals.live/v1/spot", {
       signal: AbortSignal.timeout(10000),
@@ -125,54 +266,17 @@ async function fetchFromMetalsLive(): Promise<{ gold: number; silver: number } |
 
     const data = await response.json();
 
-    // metals.live returns an array of objects with metal data
-    const goldData = data.find((item: { metal: string }) => item.metal === "gold");
-    const silverData = data.find((item: { metal: string }) => item.metal === "silver");
+    const goldData = data.find(
+      (item: { metal: string }) => item.metal === "gold"
+    );
+    const silverData = data.find(
+      (item: { metal: string }) => item.metal === "silver"
+    );
 
     if (goldData?.price && silverData?.price) {
       return {
-        gold: goldData.price, // USD per troy ounce
-        silver: silverData.price, // USD per troy ounce
-      };
-    }
-
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Fetch metal prices from GoldAPI.io (requires free API key)
- * This is a backup option if user provides an API key
- */
-async function fetchFromGoldAPI(apiKey: string): Promise<{ gold: number; silver: number } | null> {
-  try {
-    const goldResponse = await fetch("https://www.goldapi.io/api/XAU/USD", {
-      headers: {
-        "x-access-token": apiKey,
-      },
-      signal: AbortSignal.timeout(10000),
-    });
-
-    const silverResponse = await fetch("https://www.goldapi.io/api/XAG/USD", {
-      headers: {
-        "x-access-token": apiKey,
-      },
-      signal: AbortSignal.timeout(10000),
-    });
-
-    if (!goldResponse.ok || !silverResponse.ok) {
-      return null;
-    }
-
-    const goldData = await goldResponse.json();
-    const silverData = await silverResponse.json();
-
-    if (goldData.price && silverData.price) {
-      return {
-        gold: goldData.price,
-        silver: silverData.price,
+        goldUSD: goldData.price, // USD per troy ounce
+        silverUSD: silverData.price, // USD per troy ounce
       };
     }
 
@@ -184,7 +288,7 @@ async function fetchFromGoldAPI(apiKey: string): Promise<{ gold: number; silver:
 
 /**
  * Main function to fetch current metal prices
- * Implements caching and fallback strategies
+ * Implements multiple API fallbacks and caching
  *
  * @param apiKey - Optional API key for GoldAPI.io
  * @param forceRefresh - Bypass cache and fetch fresh prices
@@ -202,45 +306,74 @@ export async function fetchMetalPrices(
     }
   }
 
-  // Try to fetch fresh prices
-  let metalPricesUSD: { gold: number; silver: number } | null = null;
-
-  // Try GoldAPI if API key is provided
-  if (apiKey) {
-    metalPricesUSD = await fetchFromGoldAPI(apiKey);
-  }
-
-  // Try metals.live (free, no API key)
-  if (!metalPricesUSD) {
-    metalPricesUSD = await fetchFromMetalsLive();
-  }
-
-  // If we got prices, convert to EGP per gram
-  if (metalPricesUSD) {
-    const usdToEgp = await fetchExchangeRate();
-
-    // Convert from USD per troy ounce to EGP per gram
-    // Formula: pricePerGram (EGP) = pricePerOunce (USD) / 31.1035 × USD/EGP rate
-    const goldPricePerGram = (metalPricesUSD.gold / TROY_OUNCE_TO_GRAMS) * usdToEgp;
-    const silverPricePerGram = (metalPricesUSD.silver / TROY_OUNCE_TO_GRAMS) * usdToEgp;
-
+  // Try GoldPriceZ first (free, generous limits, native EGP)
+  const goldPriceZData = await fetchFromGoldPriceZ();
+  if (goldPriceZData) {
     const prices: MetalPrices = {
-      gold: goldPricePerGram,
-      silver: silverPricePerGram,
+      gold: goldPriceZData.gold24k,
+      gold21k: goldPriceZData.gold21k,
+      gold18k: goldPriceZData.gold18k,
+      silver: goldPriceZData.silver999 || goldPriceZData.silver925 / 0.925,
+      silver925: goldPriceZData.silver925 || goldPriceZData.silver999 * 0.925,
       timestamp: Date.now(),
-      usdToEgp,
+      usdToEgp: goldPriceZData.usdToEgp,
+      source: "goldpricez",
     };
 
-    // Cache the prices
     cachePrices(prices);
-
     return prices;
   }
 
-  // Return cached prices if available (even if expired)
-  const expiredCache = getCachedPrices();
+  // Try GoldAPI.io if API key is provided
+  if (apiKey) {
+    const goldAPIData = await fetchFromGoldAPI(apiKey);
+    if (goldAPIData) {
+      const prices: MetalPrices = {
+        gold: goldAPIData.gold24k,
+        gold21k: goldAPIData.gold21k,
+        gold18k: goldAPIData.gold18k,
+        silver: goldAPIData.silver999,
+        silver925: goldAPIData.silver925,
+        timestamp: Date.now(),
+        usdToEgp: goldAPIData.usdToEgp,
+        source: "goldapi",
+      };
+
+      cachePrices(prices);
+      return prices;
+    }
+  }
+
+  // Try metals.live and convert to EGP
+  const metalsLiveData = await fetchFromMetalsLive();
+  if (metalsLiveData) {
+    const usdToEgp = await fetchExchangeRate();
+
+    // Convert from USD per troy ounce to EGP per gram
+    const gold24kPerGram =
+      (metalsLiveData.goldUSD / TROY_OUNCE_TO_GRAMS) * usdToEgp;
+    const silver999PerGram =
+      (metalsLiveData.silverUSD / TROY_OUNCE_TO_GRAMS) * usdToEgp;
+
+    const prices: MetalPrices = {
+      gold: gold24kPerGram,
+      gold21k: gold24kPerGram * 0.875,
+      gold18k: gold24kPerGram * 0.75,
+      silver: silver999PerGram,
+      silver925: silver999PerGram * 0.925,
+      timestamp: Date.now(),
+      usdToEgp,
+      source: "metals.live",
+    };
+
+    cachePrices(prices);
+    return prices;
+  }
+
+  // Return expired cache if available
+  const expiredCache = getExpiredCache();
   if (expiredCache) {
-    return expiredCache;
+    return { ...expiredCache, timestamp: Date.now() };
   }
 
   // Last resort: return fallback prices
@@ -268,4 +401,24 @@ export function clearPriceCache(): void {
  */
 export function isPricesFromCache(): boolean {
   return getCachedPrices() !== null;
+}
+
+/**
+ * Get the display name for a price source
+ */
+export function getPriceSourceName(
+  source: MetalPrices["source"],
+  language: "en" | "ar"
+): string {
+  const names: Record<MetalPrices["source"], { en: string; ar: string }> = {
+    goldpricez: { en: "GoldPriceZ", ar: "GoldPriceZ" },
+    goldapi: { en: "GoldAPI.io", ar: "GoldAPI.io" },
+    "metals.live": { en: "Metals.live", ar: "Metals.live" },
+    fallback: {
+      en: "Estimated Prices",
+      ar: "أسعار تقديرية",
+    },
+  };
+
+  return names[source][language];
 }

@@ -1,18 +1,24 @@
 # Egyptian Gold & Silver Price Calculator
 
-A single-page web application built with Next.js that calculates the total value of gold and silver in Egyptian Pounds (EGP). This is a frontend-only application with no backend requirements.
+A single-page web application built with Next.js that calculates the total value of gold and silver in Egyptian Pounds (EGP). Optimized for the Egyptian market with support for making charges (مصنعية), hallmark fees (دمغة), and VAT calculations.
 
 ## Features
 
-- **Real-time Metal Prices**: Fetches current gold and silver prices from free APIs
-- **Multi-Purity Support**:
-  - Gold: 24K, 22K, 21K, 18K, 14K, or custom percentage
+- **Real-time Egyptian Market Prices**: Fetches current gold and silver prices from multiple APIs
+  - GoldPriceZ (primary) - Native EGP support with karat-specific prices
+  - GoldAPI.io (with API key) - Direct EGP prices for all karats
+  - Metals.live (fallback) - Real-time spot prices converted to EGP
+- **Multi-Karat Support**:
+  - Gold: 24K, 22K, 21K (most common in Egypt), 18K, 14K, or custom percentage
   - Silver: 999 Fine, 970, 925 Sterling, 900 Coin, 800, or custom percentage
-- **Currency Conversion**: Automatically converts USD prices to Egyptian Pounds (EGP)
-- **Smart Caching**: Caches prices for 1 hour to avoid excessive API calls
-- **Bilingual Support**: Arabic and English interface with RTL support
+- **Egyptian Market Pricing**:
+  - Making charges (المصنعية) by product type: bars, jewelry, designer brands
+  - Hallmark fees (الدمغة): 8-11 EGP per gram per Egyptian Stamp Authority
+  - VAT (14%) on making charges only
+  - Gold Pound (جنيه ذهب) equivalent calculation
+- **Smart Caching**: Caches prices for 15 minutes to stay within free API limits
+- **Bilingual Support**: Full Arabic and English interface with RTL support
 - **Responsive Design**: Works on desktop, tablet, and mobile devices
-- **Error Handling**: Graceful fallbacks when APIs are unavailable
 
 ## Getting Started
 
@@ -48,66 +54,82 @@ npm run build
 npm start
 ```
 
-## Calculation Formulas
+## Egyptian Market Calculation Formulas
 
-### 1. Pure Metal Weight
+### 1. Base Metal Price
 
-Calculates the actual pure metal content based on weight and purity.
-
+For standard karats, the API provides pre-calculated prices:
 ```
-pureWeight = totalWeight × (purity / 100)
-```
-
-**For Gold (Karat-based):**
-```
-purity% = (karat / 24) × 100
-
-Examples:
-- 24K = (24/24) × 100 = 100% (99.9% in practice)
-- 21K = (21/24) × 100 = 87.5%
-- 18K = (18/24) × 100 = 75%
+21K (87.5%): Most common in Egyptian market - uses gold21k price directly
+24K (99.9%): Pure gold reference price
+18K (75%): Uses gold18k price directly
 ```
 
-**For Silver (Millesimal Fineness):**
+For custom purities:
 ```
-purity% = fineness / 10
-
-Examples:
-- 999 Fine = 999/10 = 99.9%
-- 925 Sterling = 925/10 = 92.5%
-- 900 Coin = 900/10 = 90%
+pricePerGram = price24k × (purity / 100)
 ```
 
-### 2. Metal Value Calculation
+### 2. Making Charges (المصنعية)
+
+Applied per gram on TOTAL weight (not pure weight). Varies by product type:
+
+| Product Type | EGP per gram |
+|-------------|-------------|
+| Bars/Ingots (سبائك) | 20-60 |
+| Basic Jewelry (مشغولات بسيطة) | 50-70 |
+| Complex Designs (تصاميم معقدة) | 80-120 |
+| Designer Brands (ماركات مصممين) | 150-250+ |
 
 ```
-value = pureWeight × pricePerGram
+makingCharges = weight × makingChargePerGram
 ```
 
-Where `pricePerGram` is the current market price for pure metal in EGP.
+### 3. Hallmark Fee (الدمغة)
 
-### 3. Price Conversion
+Fixed by the Egyptian Stamp Authority at 8-11 EGP per gram:
+```
+hallmarkFee = weight × hallmarkFeePerGram
+```
 
-APIs typically return prices in USD per troy ounce:
+### 4. VAT (ضريبة القيمة المضافة)
+
+14% VAT applied ONLY on making charges (not on metal value):
+```
+vat = makingCharges × 0.14
+```
+
+### 5. Total Jewelry Price
 
 ```
-pricePerGram (EGP) = (pricePerTroyOunce (USD) / 31.1035) × USD/EGP exchange rate
+totalPrice = metalValue + makingCharges + hallmarkFee + vat
+```
+
+### 6. Gold Pound (الجنيه الذهب)
+
+Popular investment unit in Egypt = 8 grams of 21K gold:
+```
+goldPoundValue = 8 × price21kPerGram + makingCharges (~250-300 EGP)
+goldPoundEquivalent = goldWeight / 8  (for 21K gold)
+```
+
+### 7. Price Conversion (from international APIs)
+
+When using APIs that return USD per troy ounce:
+```
+pricePerGram (EGP) = (pricePerTroyOunce (USD) / 31.1035) × USD/EGP rate
 
 Note: 1 troy ounce = 31.1035 grams
 ```
 
-### 4. Total Value
-
-```
-totalValue = goldValue + silverValue
-```
-
 ## API Sources
 
-The application fetches prices from the following free APIs (in order of preference):
+The application fetches prices from multiple APIs (in order of preference):
 
-1. **metals.live** - Free spot prices, no API key required
-2. **exchangerate.host / open.er-api.com** - Free exchange rate APIs
+1. **GoldPriceZ** - Free, generous limits (30-60 req/hour), native EGP with all karats
+2. **GoldAPI.io** - 100 free requests/month, native EGP support (requires API key)
+3. **Metals.live** - Free, no API key, real-time spot prices
+4. **open.er-api.com / exchangerate-api.com** - Free exchange rate APIs
 
 If all APIs fail, the application falls back to cached prices or approximate market values.
 
@@ -117,23 +139,24 @@ If all APIs fail, the application falls back to cached prices or approximate mar
 gold-calculator/
 ├── src/
 │   ├── app/
-│   │   ├── globals.css      # Global styles with Tailwind
-│   │   ├── layout.tsx       # Root layout with metadata
-│   │   └── page.tsx         # Main page component
+│   │   ├── globals.css          # Global styles with Tailwind
+│   │   ├── layout.tsx           # Root layout with metadata
+│   │   └── page.tsx             # Main page component
 │   ├── components/
-│   │   ├── Calculator.tsx   # Main calculator component
-│   │   ├── LanguageToggle.tsx
-│   │   ├── MetalInput.tsx   # Input component for gold/silver
-│   │   ├── PriceDisplay.tsx # Current prices display
-│   │   └── ResultsDisplay.tsx
+│   │   ├── Calculator.tsx       # Main calculator component
+│   │   ├── EgyptianPricingPanel.tsx  # Making charges, hallmark, VAT controls
+│   │   ├── LanguageToggle.tsx   # Arabic/English switcher
+│   │   ├── MetalInput.tsx       # Input component for gold/silver
+│   │   ├── PriceDisplay.tsx     # Current prices by karat
+│   │   └── ResultsDisplay.tsx   # Cost breakdown display
 │   ├── hooks/
-│   │   ├── useLanguage.ts   # Language/translation hook
-│   │   └── usePrices.ts     # Price fetching hook
+│   │   ├── useLanguage.ts       # Language/translation hook
+│   │   └── usePrices.ts         # Price fetching hook
 │   └── lib/
-│       ├── calculations.ts  # Calculation formulas
-│       ├── constants.ts     # Purity options, translations
-│       ├── priceService.ts  # API fetching with caching
-│       └── types.ts         # TypeScript types
+│       ├── calculations.ts      # Egyptian market calculation formulas
+│       ├── constants.ts         # Purity options, making charge presets, translations
+│       ├── priceService.ts      # Multi-API fetching with caching
+│       └── types.ts             # TypeScript types
 ├── tailwind.config.ts
 ├── next.config.ts
 └── package.json
@@ -146,7 +169,15 @@ gold-calculator/
 - **Styling**: Tailwind CSS
 - **State Management**: React Hooks (useState, useEffect, useMemo)
 - **API Calls**: Native fetch with AbortSignal timeout
-- **Caching**: localStorage for price caching
+- **Caching**: localStorage with 15-minute TTL
+
+## Important Notes
+
+- **21K gold dominates the Egyptian market** - it's set as the default
+- **Prices are indicative** and may differ from actual market prices due to local supply/demand
+- **Making charges vary significantly** by seller and product type
+- **The buy-sell spread** is typically 1-2% for raw gold in Egypt
+- During economic volatility, Egyptian gold prices can be 500-600 EGP higher than international equivalents
 
 ## Browser Support
 
@@ -155,12 +186,11 @@ gold-calculator/
 - Safari (latest)
 - Edge (latest)
 
-## Notes
+## References
 
-- Prices are indicative and may differ from actual market prices
-- The application uses free API tiers which may have rate limits
-- Cached prices are used when fresh data cannot be fetched
-- Exchange rates are updated when metal prices are refreshed
+- [Egyptian Gold Division (شعبة الذهب)](https://ta3weem.com/en/gold-prices/GOLD21K)
+- [GoldPriceZ API](https://goldpricez.com/about/api)
+- [GoldAPI.io](https://www.goldapi.io/)
 
 ## License
 

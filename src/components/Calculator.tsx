@@ -1,15 +1,24 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { usePrices } from "@/hooks/usePrices";
 import { useLanguage } from "@/hooks/useLanguage";
-import { calculateMetalValues } from "@/lib/calculations";
-import { GOLD_PURITY_OPTIONS, SILVER_PURITY_OPTIONS } from "@/lib/constants";
-import { CalculationResult } from "@/lib/types";
+import {
+  calculateMetalValues,
+  getDefaultPricingOptions,
+} from "@/lib/calculations";
+import {
+  GOLD_PURITY_OPTIONS,
+  SILVER_PURITY_OPTIONS,
+  MAKING_CHARGE_PRESETS,
+  EGYPTIAN_MARKET,
+} from "@/lib/constants";
+import { CalculationResult, EgyptianPricingOptions } from "@/lib/types";
 import { LanguageToggle } from "./LanguageToggle";
 import { PriceDisplay } from "./PriceDisplay";
 import { MetalInput } from "./MetalInput";
 import { ResultsDisplay } from "./ResultsDisplay";
+import { EgyptianPricingPanel } from "./EgyptianPricingPanel";
 
 export function Calculator() {
   const { prices, loading, error, refetch } = usePrices();
@@ -17,13 +26,37 @@ export function Calculator() {
 
   // Gold state
   const [goldWeight, setGoldWeight] = useState("");
-  const [goldPurity, setGoldPurity] = useState(87.5); // Default to 21K
+  const [goldPurity, setGoldPurity] = useState(87.5); // Default to 21K (most common in Egypt)
   const [goldCustomPurity, setGoldCustomPurity] = useState("");
 
   // Silver state
   const [silverWeight, setSilverWeight] = useState("");
   const [silverPurity, setSilverPurity] = useState(92.5); // Default to 925 Sterling
   const [silverCustomPurity, setSilverCustomPurity] = useState("");
+
+  // Egyptian pricing options
+  const [pricingOptions, setPricingOptions] = useState<EgyptianPricingOptions>(
+    getDefaultPricingOptions()
+  );
+
+  // Handle pricing option changes
+  const handlePricingChange = (
+    key: keyof EgyptianPricingOptions,
+    value: boolean | number
+  ) => {
+    setPricingOptions((prev) => ({ ...prev, [key]: value }));
+  };
+
+  // Handle product type preset selection
+  const handleProductTypeChange = (presetIndex: number) => {
+    const preset = MAKING_CHARGE_PRESETS[presetIndex];
+    if (preset) {
+      setPricingOptions((prev) => ({
+        ...prev,
+        makingChargePerGram: preset.default,
+      }));
+    }
+  };
 
   // Calculate results whenever inputs or prices change
   const results: CalculationResult | null = useMemo(() => {
@@ -48,8 +81,8 @@ export function Calculator() {
       effectiveGoldPurity,
       silverWeightNum,
       effectiveSilverPurity,
-      prices.gold,
-      prices.silver
+      prices,
+      pricingOptions
     );
   }, [
     goldWeight,
@@ -59,6 +92,7 @@ export function Calculator() {
     silverPurity,
     silverCustomPurity,
     prices,
+    pricingOptions,
   ]);
 
   return (
@@ -119,15 +153,33 @@ export function Calculator() {
           />
         </div>
 
+        {/* Egyptian Pricing Options */}
+        <div className="mb-8">
+          <EgyptianPricingPanel
+            pricingOptions={pricingOptions}
+            onPricingChange={handlePricingChange}
+            onProductTypeChange={handleProductTypeChange}
+            presets={MAKING_CHARGE_PRESETS}
+            t={t}
+            language={language}
+          />
+        </div>
+
         {/* Results */}
-        <ResultsDisplay results={results} t={t} language={language} />
+        <ResultsDisplay
+          results={results}
+          prices={prices}
+          pricingOptions={pricingOptions}
+          t={t}
+          language={language}
+        />
 
         {/* Footer */}
         <footer className="mt-12 text-center text-sm text-gray-500">
           <p>
             {language === "ar"
-              ? "الأسعار إرشادية وقد تختلف عن أسعار السوق الفعلية"
-              : "Prices are indicative and may differ from actual market prices"}
+              ? "الأسعار إرشادية وقد تختلف عن أسعار السوق الفعلية. المصنعية والدمغة تختلف حسب البائع ونوع المنتج."
+              : "Prices are indicative and may differ from actual market prices. Making charges and hallmark fees vary by seller and product type."}
           </p>
         </footer>
       </div>

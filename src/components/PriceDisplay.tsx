@@ -1,7 +1,8 @@
 "use client";
 
 import { MetalPrices, Translations } from "@/lib/types";
-import { formatEGP } from "@/lib/calculations";
+import { formatEGP, calculateGoldPoundPrice } from "@/lib/calculations";
+import { getPriceSourceName } from "@/lib/priceService";
 
 interface PriceDisplayProps {
   prices: MetalPrices | null;
@@ -75,6 +76,8 @@ export function PriceDisplay({
 
   if (!prices) return null;
 
+  const goldPoundPrice = calculateGoldPoundPrice(prices, false);
+
   return (
     <div className="bg-white/60 backdrop-blur-sm rounded-2xl p-6 shadow-lg border border-white/50">
       <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
@@ -94,36 +97,86 @@ export function PriceDisplay({
         {t.currentPrices}
       </h2>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-        {/* Gold Price */}
-        <div className="bg-gradient-to-br from-amber-100 to-amber-50 rounded-xl p-4 border border-amber-200">
-          <div className="flex items-center gap-2 text-amber-800 mb-2">
-            <span className="text-2xl">🥇</span>
-            <span className="font-medium">{t.goldPrice}</span>
+      {/* Gold Prices by Karat */}
+      <div className="mb-4">
+        <h3 className="text-sm font-medium text-gray-600 mb-2 flex items-center gap-2">
+          <span className="text-lg">🥇</span> {t.goldPrice}
+        </h3>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          {/* 21K - Most common in Egypt */}
+          <div className="bg-gradient-to-br from-amber-100 to-amber-50 rounded-xl p-3 border-2 border-amber-300">
+            <div className="text-xs text-amber-600 font-medium">{t.karat21}</div>
+            <div className="text-lg font-bold text-amber-900">
+              {formatEGP(prices.gold21k, language)}
+            </div>
+            <div className="text-xs text-amber-600">{t.perGram}</div>
           </div>
-          <div className="text-2xl font-bold text-amber-900">
-            {formatEGP(prices.gold, language)}
-          </div>
-          <div className="text-sm text-amber-700">{t.perGram}</div>
-        </div>
 
-        {/* Silver Price */}
-        <div className="bg-gradient-to-br from-slate-100 to-slate-50 rounded-xl p-4 border border-slate-200">
-          <div className="flex items-center gap-2 text-slate-700 mb-2">
-            <span className="text-2xl">🥈</span>
-            <span className="font-medium">{t.silverPrice}</span>
+          {/* 24K */}
+          <div className="bg-gradient-to-br from-amber-50 to-white rounded-xl p-3 border border-amber-200">
+            <div className="text-xs text-amber-600 font-medium">{t.karat24}</div>
+            <div className="text-lg font-bold text-amber-800">
+              {formatEGP(prices.gold, language)}
+            </div>
+            <div className="text-xs text-amber-500">{t.perGram}</div>
           </div>
-          <div className="text-2xl font-bold text-slate-800">
-            {formatEGP(prices.silver, language)}
+
+          {/* 18K */}
+          <div className="bg-gradient-to-br from-amber-50 to-white rounded-xl p-3 border border-amber-200">
+            <div className="text-xs text-amber-600 font-medium">{t.karat18}</div>
+            <div className="text-lg font-bold text-amber-800">
+              {formatEGP(prices.gold18k, language)}
+            </div>
+            <div className="text-xs text-amber-500">{t.perGram}</div>
           </div>
-          <div className="text-sm text-slate-600">{t.perGram}</div>
+
+          {/* Gold Pound */}
+          <div className="bg-gradient-to-br from-yellow-100 to-amber-50 rounded-xl p-3 border border-yellow-300">
+            <div className="text-xs text-yellow-700 font-medium">{t.goldPound}</div>
+            <div className="text-lg font-bold text-yellow-800">
+              {formatEGP(goldPoundPrice, language)}
+            </div>
+            <div className="text-xs text-yellow-600">8g × 21K</div>
+          </div>
         </div>
       </div>
 
-      {/* Exchange Rate & Last Updated */}
-      <div className="flex flex-wrap justify-between items-center text-sm text-gray-500 pt-4 border-t border-gray-200">
-        <div>
-          {t.exchangeRate}: 1 {t.usd} = {prices.usdToEgp.toFixed(2)} {t.egp}
+      {/* Silver Prices */}
+      <div className="mb-4">
+        <h3 className="text-sm font-medium text-gray-600 mb-2 flex items-center gap-2">
+          <span className="text-lg">🥈</span> {t.silverPrice}
+        </h3>
+        <div className="grid grid-cols-2 gap-3">
+          {/* 999 Fine */}
+          <div className="bg-gradient-to-br from-slate-100 to-slate-50 rounded-xl p-3 border border-slate-200">
+            <div className="text-xs text-slate-600 font-medium">999 Fine</div>
+            <div className="text-lg font-bold text-slate-800">
+              {formatEGP(prices.silver, language)}
+            </div>
+            <div className="text-xs text-slate-500">{t.perGram}</div>
+          </div>
+
+          {/* 925 Sterling */}
+          <div className="bg-gradient-to-br from-slate-50 to-white rounded-xl p-3 border border-slate-200">
+            <div className="text-xs text-slate-600 font-medium">{t.sterling925}</div>
+            <div className="text-lg font-bold text-slate-800">
+              {formatEGP(prices.silver925, language)}
+            </div>
+            <div className="text-xs text-slate-500">{t.perGram}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Exchange Rate, Source & Last Updated */}
+      <div className="flex flex-wrap justify-between items-center text-sm text-gray-500 pt-4 border-t border-gray-200 gap-2">
+        <div className="flex flex-wrap gap-3">
+          <span>
+            {t.exchangeRate}: 1 {t.usd} = {prices.usdToEgp.toFixed(2)} {t.egp}
+          </span>
+          <span className="text-gray-300">|</span>
+          <span>
+            {t.priceSource}: {getPriceSourceName(prices.source, language)}
+          </span>
         </div>
         <div className="flex items-center gap-2">
           <span>{t.lastUpdated}:</span>
